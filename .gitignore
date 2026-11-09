@@ -1,0 +1,38 @@
+# Your settings (accounts, campaigns, API key, presets, folders) never get committed
+settings.json
+settings.*.json
+*.broken.json
+.env
+.env.*
+*.key
+*.pem
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Media, caches and exports (normally in ~/Clipzeft, ignored here in case a folder points inside the repo)
+Clipzeft/
+Exports/
+exports/
+uploads/
+cache/
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.m4a
+*.wav
+*.pcm
+*.part
+library.db*
+
+# macOS / editors
+.DS_Store
+.vscode/
+.idea/
+.impeccable/
+
+# Personal planning notes (name your accounts and machines)
+BUILDSPEC.md

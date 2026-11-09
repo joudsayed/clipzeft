@@ -1,0 +1,8 @@
+# Clipzeft: Python dependencies (installed by ./setup.sh into .venv)
+fastapi>=0.115
+uvicorn>=0.30
+anthropic>=0.75                # optional API-key fallback (official SDK)
+numpy>=1.26
+pillow>=11.0                 # caption + heading rendering
+mlx-whisper>=0.4             # local transcription on Apple Silicon
+yt-dlp[default]>=2025.11.0   # YouTube downloads (needs deno for YouTube's JS challenges)
