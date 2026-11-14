@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import socket
 import sys
 import threading
@@ -30,6 +31,12 @@ def _port_free(port: int) -> bool:
 def main():
     no_browser = "--no-browser" in sys.argv
     port = int(config.load_settings().get("port", 8484))
+    if "--port" in sys.argv:  # used when the app restarts itself after an update: keep the same address
+        port = int(sys.argv[sys.argv.index("--port") + 1])
+        for _ in range(50):
+            if _port_free(port):
+                break
+            time.sleep(0.1)
     if not _port_free(port):
         if _is_ours(port):
             print(f"Clipzeft is already running at http://127.0.0.1:{port}", flush=True)
@@ -41,6 +48,7 @@ def main():
                 port = p
                 break
     url = f"http://127.0.0.1:{port}"
+    os.environ["CLIPZEFT_PORT"] = str(port)
 
     def open_when_ready():
         for _ in range(100):

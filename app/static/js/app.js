@@ -5,6 +5,7 @@ import { ReviewPage } from './review.js';
 import { ExportsPage } from './exports.js';
 import { SettingsPage } from './settings.js';
 import { HealthPage } from './health.js';
+import { UpdateBar } from './update.js';
 
 const KIND_LABEL = { process: 'Processing', analyze: 'Finding clips', export: 'Exporting', preview: 'Preview', model: 'Model download' };
 
@@ -64,6 +65,7 @@ function App() {
       </nav>
       <div class="top-status"><${JobChip} /><${Timers} /></div>
     </header>
+    <${UpdateBar} />
     <main class="main" id="main">${page}</main>
     <${Toasts} />
   </div>`;

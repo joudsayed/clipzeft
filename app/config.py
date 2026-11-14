@@ -197,6 +197,8 @@ DEFAULT_SETTINGS = {
     "library_dir": "~/Clipzeft",
     "export_dir": "~/Clipzeft/Exports",
     "port": 8484,
+    # Look for a new version on GitHub (a git fetch from the repo you cloned) every few hours.
+    "check_updates": True,
     "transcription": {"model": _default_whisper_model(), "language": "en"},
     "ai": {
         # "claude-code" uses your logged-in Claude plan through `claude -p`.

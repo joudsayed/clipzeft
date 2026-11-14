@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import ai, captions, config, db, edit, health, jobs, media, pipeline, posts, render, transcripts
+from . import ai, captions, config, db, edit, health, jobs, media, pipeline, posts, render, transcripts, update
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
@@ -42,6 +42,7 @@ def _startup():
     db.conn()
     jobs.start()
     posts.start()
+    update.start()
     # Old preview overlays pile up; clear ones not touched for a week.
     cutoff = time.time() - 7 * 86400
     for d in config.cache_dir("overlays").iterdir():
@@ -154,6 +155,33 @@ def meta():
         "ram_gb": round(config.mac_ram_gb()),
         "campaign_template": config.CAMPAIGN_TEMPLATE,
     }
+
+
+def _same_origin(request: Request) -> None:
+    """Refuse requests sent by other websites (a browser always adds Origin to a cross-site POST)."""
+    origin = request.headers.get("origin")
+    if origin and origin.split("://", 1)[-1].split(":")[0] not in ("127.0.0.1", "localhost"):
+        err(403, "Not allowed.")
+
+
+@app.get("/api/update")
+def update_status():
+    return update.status()
+
+
+@app.post("/api/update/check")
+async def update_check(request: Request):
+    _same_origin(request)
+    return await asyncio.to_thread(update.check, True)
+
+
+@app.post("/api/update/apply")
+async def update_apply(request: Request):
+    _same_origin(request)
+    try:
+        return await asyncio.to_thread(update.apply)
+    except RuntimeError as e:
+        err(409, str(e))
 
 
 @app.post("/api/open-folder")

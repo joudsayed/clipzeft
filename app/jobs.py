@@ -128,6 +128,19 @@ def retry(job_id: str) -> str | None:
     return job_id
 
 
+_paused = threading.Event()
+
+
+def pause() -> None:
+    """Stop picking up new jobs (the running one, if any, carries on)."""
+    _paused.set()
+
+
+def resume() -> None:
+    _paused.clear()
+    _wake.set()
+
+
 def current_id() -> str | None:
     return _current.id if _current else None
 
@@ -182,6 +195,9 @@ def _on_fail(job: dict, msg: str) -> None:
 
 def _loop():
     while True:
+        if _paused.is_set():
+            time.sleep(0.5)
+            continue
         try:
             job = _next_job()
         except Exception:

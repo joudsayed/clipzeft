@@ -3,6 +3,7 @@ import {
   html, useState, useEffect, useMemo, post, toast, toastError, useSettings, useMeta, saveSettings, navigate,
   ConfirmButton,
 } from './lib.js';
+import { UpdatesSection } from './update.js';
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const newId = (name) => (name || 'preset').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20) + '-' + Math.random().toString(36).slice(2, 6);
@@ -303,6 +304,7 @@ const SECTIONS = [
   ['campaigns', 'Campaigns', Campaigns], ['captions', 'Caption styles', CaptionStyles], ['headings', 'Heading styles', HeadingStyles],
   ['layouts', 'Layouts', Layouts], ['defaults', 'Clip defaults', Defaults], ['transcription', 'Transcription', Transcription],
   ['claude', 'Claude', Claude], ['export', 'Export & folders', ExportSettings], ['platforms', 'Platforms', Platforms],
+  ['updates', 'Updates', (p) => html`<${UpdatesSection} ...${p} Tog=${Tog} />`],
 ];
 
 export function SettingsPage({ section }) {

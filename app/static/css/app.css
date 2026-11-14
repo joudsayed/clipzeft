@@ -62,7 +62,7 @@ a:hover { text-decoration: underline; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------- App shell ---------- */
-.app { display: grid; grid-template-rows: auto 1fr; height: 100vh; }
+.app { display: grid; grid-template-rows: auto auto 1fr; height: 100vh; }
 .topbar { display: flex; align-items: center; gap: 20px; padding: 0 16px; height: 52px; background: var(--panel); border-bottom: 1px solid var(--line); position: relative; z-index: var(--z-sticky); }
 .wordmark { display: flex; align-items: baseline; gap: 6px; color: var(--ink); text-decoration: none !important; white-space: nowrap; }
 .wordmark b { font-family: "Montserrat", var(--font); font-weight: 900; font-style: italic; font-size: 1.125rem; letter-spacing: -0.015em; }
@@ -73,7 +73,7 @@ a:hover { text-decoration: underline; }
 .nav a[aria-current="page"] { color: var(--ink); background: var(--raised); }
 .nav a .dot { position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
 .nav a .dot.bad { background: var(--danger); }
-.main { overflow: auto; min-height: 0; }
+.main { overflow: auto; min-height: 0; grid-row: 3; }
 .page { max-width: 1180px; margin: 0 auto; padding: 24px 24px 64px; }
 .page-head { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 18px; }
 h1 { font-size: var(--fs-2xl); font-weight: 650; margin: 0; letter-spacing: -0.015em; text-wrap: balance; }
@@ -404,3 +404,13 @@ code.cmd { display: inline-block; font-family: var(--mono); font-size: var(--fs-
   *, *::before, *::after { transition-duration: 0ms !important; animation-duration: 0ms !important; animation-iteration-count: 1 !important; }
   .bar.indeterminate > i { width: 100% !important; opacity: 0.5; }
 }
+
+/* Update bar (under the top bar) */
+.update-bar { grid-row: 2; padding: 8px 16px; background: color-mix(in oklch, var(--accent) 11%, var(--panel)); border-bottom: 1px solid var(--accent-line); font-size: var(--fs-sm); animation: update-in 320ms var(--ease) both; }
+.update-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.update-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 0 var(--accent-line); animation: update-pulse 2.4s var(--ease) infinite; flex: none; }
+.update-changes { margin: 8px 0 2px; padding: 0 0 0 36px; display: grid; gap: 3px; color: var(--ink-2); max-width: 75ch; }
+.update-changes li::marker { color: var(--accent); }
+@keyframes update-in { from { opacity: 0; transform: translateY(-6px); } }
+@keyframes update-pulse { 0% { box-shadow: 0 0 0 0 var(--accent-line); } 70%, 100% { box-shadow: 0 0 0 7px transparent; } }
+@media (prefers-reduced-motion: reduce) { .update-bar, .update-dot { animation: none; } }

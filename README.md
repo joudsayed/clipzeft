@@ -44,6 +44,18 @@ Or double-click **Clipzeft.command** in the folder (if macOS blocks it the first
 
 The first time, open the **Health** tab. Every row should be green. **Test Claude** sends a tiny prompt to confirm your plan works.
 
+### Updating
+
+When a new version is on GitHub, a bar appears under the top bar. Press **Update and restart**: Clipzeft downloads the new code, restarts, and reloads the page. Your videos, clips, post log and settings stay as they are. You can also check by hand in **Settings → Updates**, or turn off the automatic check there.
+
+If the app can't update itself (for example, you edited its files), close it and run this in the Clipzeft folder:
+
+```bash
+git pull
+bash setup.sh
+bash start.sh
+```
+
 ## Make it yours (first run)
 
 Clipzeft ships with no campaigns and never asks which accounts you post from, so anyone can use it for their own channels.
@@ -175,6 +187,7 @@ An 8 GB M1 defaults to the *Small (English)* Whisper model; expect transcription
 | `app/pipeline.py` | The processing steps (download → transcribe → signals → Claude) |
 | `app/analyze.py` | Transcript formatting, chunking, clip validation and snapping |
 | `app/main.py` | The web server's API |
+| `app/update.py` | Checking GitHub for a new version and updating in place |
 | `app/static/js/` | The interface (one file per screen) |
 
 ```
