@@ -16,6 +16,7 @@ from . import config, jobs
 log = logging.getLogger(__name__)
 REPO = config.REPO_DIR
 CHECK_EVERY = 6 * 3600
+REPO_URL = "https://github.com/joudsayed/clipzeft.git"
 
 _lock = threading.Lock()
 _state: dict = {"checked_at": None, "checking": False, "error": None, "behind": 0, "changes": [],
@@ -42,12 +43,39 @@ def _upstream() -> str:
         return ""
 
 
+def _adopt() -> None:
+    """A copy downloaded as a ZIP has no git history. Link it to GitHub without touching any file:
+    find the published version whose files match this folder and record it as the current one."""
+    if (REPO / ".git").exists() or not shutil.which("git"):
+        return
+    tmp = REPO / ".git"
+    try:
+        _git("init", "--quiet", "-b", "main")
+        _git("config", "core.fileMode", "false")  # unzipping can drop the "executable" flag; ignore that
+        _git("remote", "add", "origin", REPO_URL)
+        _git("fetch", "--quiet", "--no-tags", "origin", "main", timeout=90)
+        commits = _git("rev-list", "-n", "200", "origin/main").splitlines()
+        match = None
+        for sha in commits:
+            _git("reset", "--quiet", "--mixed", sha)  # moves git's bookkeeping only; files stay as they are
+            if not _git("diff", "--name-only") and not _git("ls-files", "--others", "--exclude-standard"):
+                match = sha
+                break
+        if not match:  # files were edited, or the ZIP is older than 200 versions: treat it as the latest + local edits
+            _git("reset", "--quiet", "--mixed", "origin/main")
+        _git("branch", "--quiet", "--set-upstream-to=origin/main")
+        log.info("linked ZIP copy to %s at %s", REPO_URL, (match or "origin/main")[:7])
+    except Exception as e:
+        log.info("couldn't link this copy to GitHub: %s", e)
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def _blocker() -> str | None:
     """Why this copy can't update itself, in plain English (None when it can)."""
     if not shutil.which("git"):
         return "Git isn't installed, so Clipzeft can't update itself. Run xcode-select --install in Terminal."
     if not (REPO / ".git").exists():
-        return "This copy wasn't downloaded with git clone, so it can't update itself. Download it again by following the README."
+        return "This copy isn't linked to GitHub yet. Press Check now while you're online to link it."
     if not _upstream():
         return "This copy isn't linked to a GitHub branch, so it can't update itself."
     dirty = _git("diff", "--name-only", "HEAD")
@@ -66,6 +94,7 @@ def check(force: bool = False) -> dict:
             return status()
         _state["checking"] = True
     try:
+        _adopt()
         if (REPO / ".git").exists() and _upstream():
             _git("fetch", "--quiet", "--no-tags", timeout=45)
             up = _upstream()

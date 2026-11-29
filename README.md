@@ -46,7 +46,7 @@ The first time, open the **Health** tab. Every row should be green. **Test Claud
 
 ### Updating
 
-When a new version is on GitHub, a bar appears under the top bar. Press **Update and restart**: Clipzeft downloads the new code, restarts, and reloads the page. Your videos, clips, post log and settings stay as they are. You can also check by hand in **Settings → Updates**, or turn off the automatic check there.
+When a new version is on GitHub (whether you used git clone or the ZIP download), a bar appears under the top bar. Press **Update and restart**: Clipzeft downloads the new code, restarts, and reloads the page. Your videos, clips, post log and settings stay as they are. You can also check by hand in **Settings → Updates**, or turn off the automatic check there.
 
 If the app can't update itself (for example, you edited its files), close it and run this in the Clipzeft folder:
 
