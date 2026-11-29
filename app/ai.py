@@ -71,6 +71,9 @@ def _classify(text: str) -> AIError:
         when = f" It resets {reset.group(1).strip()}." if reset else ""
         return AIError("You've hit your Claude plan's usage limit." + when +
                        " Retry after it resets, or turn on the API key fallback in Settings.", "usage_limit")
+    if any(k in t for k in ("autocompact", "context refilled", "prompt is too long", "context window",
+                            "context length", "too many tokens")):
+        return AIError("This part of the transcript was too much for Claude in one go.", "too_long")
     if any(k in t for k in ("overloaded", "529", "rate limit", "429", "timeout", "temporarily")):
         return AIError("Claude is busy right now. Retrying in a moment…", "busy", retry=True)
     return AIError("Claude Code returned an error: " + (text or "no details").strip()[:400], "error")

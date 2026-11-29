@@ -102,10 +102,15 @@ def find_clips(source: dict, words: list[list], sig: dict, settings: dict, promp
     duration = float(source.get("duration") or words[-1][1])
     candidates: list[dict] = []
 
-    for k, part in enumerate(parts):
+    queue = list(parts)
+    total = len(parts)
+    k = -1
+    while queue:
+        part = queue.pop(0)
+        k += 1
         a, b = part[0]["start"], part[-1]["end"]
         share = (b - a) / max(1.0, duration)
-        want = max(3, math.ceil(count * share * 1.5)) if len(parts) > 1 else count + 2
+        want = max(3, math.ceil(count * share * 1.5)) if total > 1 else count + 2
         user = prompts.USER.format(
             title=source.get("title") or "stream",
             channel=f" by {source['channel']}" if source.get("channel") else "",
@@ -115,9 +120,9 @@ def find_clips(source: dict, words: list[list], sig: dict, settings: dict, promp
             rules=prompts.RULES.format(rules=camp["ai_rules"]) if camp.get("ai_rules") else "",
             transcript=format_lines(part),
         )
-        part_label = f" (part {k + 1} of {len(parts)})" if len(parts) > 1 else ""
+        part_label = f" (part {k + 1} of {total})" if total > 1 else ""
         if ctx:
-            ctx.progress(0.1 + 0.8 * k / len(parts), f"Asking Claude for clips{part_label}", force=True)
+            ctx.progress(0.1 + 0.8 * min(k, total - 1) / total, f"Asking Claude for clips{part_label}", force=True)
 
         def tick(elapsed, part_label=part_label):
             if ctx:
@@ -148,9 +153,25 @@ def find_clips(source: dict, words: list[list], sig: dict, settings: dict, promp
         if cache.exists():
             got = json.loads(cache.read_text())
         else:
-            got = ai.ask(user, prompts.SYSTEM, prompts.SCHEMA, validate, settings,
-                         log=(lambda m: ctx.progress(None, m)) if ctx else None,
-                         proc_cb=ctx.register_any if ctx else None, tick=tick)
+            try:
+                got = ai.ask(user, prompts.SYSTEM, prompts.SCHEMA, validate, settings,
+                             log=(lambda m: ctx.progress(None, m)) if ctx else None,
+                             proc_cb=ctx.register_any if ctx else None, tick=tick)
+            except ai.AIError as e:
+                # Claude Code ran out of room on this part: ask about each half instead.
+                if e.code != "too_long" or len(part) < 120:
+                    if e.code == "too_long":
+                        raise ai.AIError("Claude couldn't fit this transcript even in small parts. Try a shorter "
+                                         "section of the video, or set Settings → Claude → Thinking effort to Low.",
+                                         "too_long") from e
+                    raise
+                mid = len(part) // 2
+                queue[:0] = [part[:mid], part[mid:]]
+                total += 1
+                k -= 1
+                if ctx:
+                    ctx.progress(None, "That part was too long for Claude in one go. Splitting it in two…", force=True)
+                continue
             cache.write_text(json.dumps(got))
         candidates.extend(got)
 
