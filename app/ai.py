@@ -98,11 +98,15 @@ def run_claude_code(prompt: str, system: str, schema: dict, model: str = "sonnet
                       "curl -fsSL https://claude.ai/install.sh | bash\nthen run `claude` once to sign in.",
                       "not_installed")
     cmd = [exe, "-p", "--output-format", "json", "--model", model, "--tools", "", "--setting-sources", "",
-           "--system-prompt", system, "--json-schema", json.dumps(schema), "--no-session-persistence"]
+           "--system-prompt", system, "--json-schema", json.dumps(schema), "--no-session-persistence",
+           # Don't load the MCP servers / claude.ai connectors (Canva, Drive, ...) linked to your account:
+           # their tool definitions can fill Claude's context before it reads a word of the transcript.
+           "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}']
     if effort:
         cmd += ["--effort", effort]
     env = dict(os.environ)
     env.pop("ANTHROPIC_API_KEY", None)  # make sure Claude Code uses your plan login, not a stray key
+    env["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false"
     with tempfile.TemporaryDirectory(prefix="clipzeft-claude-") as cwd:
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 text=True, cwd=cwd, env=env)
