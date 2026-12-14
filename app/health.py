@@ -36,7 +36,8 @@ def run() -> list[dict]:
 
     for mod, label, fix in (("mlx_whisper", "Whisper (mlx-whisper)", "bash setup.sh"),
                             ("yt_dlp", "YouTube downloader (yt-dlp)", "bash setup.sh"),
-                            ("PIL", "Caption renderer (Pillow)", "bash setup.sh")):
+                            ("PIL", "Caption renderer (Pillow)", "bash setup.sh"),
+                            ("cv2", "Facecam finder (OpenCV)", "bash setup.sh")):
         ok = importlib.util.find_spec(mod) is not None
         checks.append(_check(mod, label, ok, "Installed" if ok else "Missing", fix))
 

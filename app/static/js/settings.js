@@ -222,6 +222,8 @@ function Defaults({ draft, set, meta }) {
       <h3>Edits (each clip can change these)</h3>
       <${Tog} label="Cut dead air by default" value=${ed.trim_silence} onChange=${(v) => set(['edit_defaults', 'trim_silence'], v)} />
       <${Range} label="Cut pauses longer than" value=${ed.silence_gap} min="0.4" max="2" step="0.1" onChange=${(v) => set(['edit_defaults', 'silence_gap'], v)} fmt=${(v) => v.toFixed(1) + 's'} />
+      <${Tog} label="Find the facecam in new videos" value=${draft.auto_facecam !== false} onChange=${(v) => set(['auto_facecam'], v)}
+        help="When a streamer's facecam is found, new videos use a split layout: facecam on top, gameplay below. Videos with a saved layout for their channel keep it." />
       <${Tog} label="Punch-in zoom on big reactions by default" value=${ed.auto_zoom} onChange=${(v) => set(['edit_defaults', 'auto_zoom'], v)} />
       <${Sel} label="Default sound on emoji pops" value=${ed.emoji_sfx || ''} onChange=${(v) => set(['edit_defaults', 'emoji_sfx'], v)}
         options=${[['', 'No sound'], ...(meta?.sfx || []).map((f) => [f, f])]} help="Put your own .mp3/.wav sound effects in the SFX folder." />
@@ -253,6 +255,8 @@ function Claude({ draft, set }) {
         <${Sel} label="Thinking effort" value=${a.claude_effort || 'medium'} onChange=${(v) => set(['ai', 'claude_effort'], v)}
           options=${[['low', 'Low (fastest)'], ['medium', 'Medium (recommended)'], ['high', 'High (slower, more careful)']]} />
       </div>
+      <${Tog} label="Compare all candidates before keeping the best" value=${a.rerank !== false} onChange=${(v) => set(['ai', 'rerank'], v)}
+        help="One extra Claude call per video. It ranks every candidate side by side, so clips from different parts of a long stream are judged on the same scale, and it can move a start onto a stronger hook." />
       <p class="help">Runs <code class="cmd">claude -p</code> with your logged-in plan, with no tools and none of your personal Claude Code settings.</p>
     </div>
     <div class="panel panel-pad stack">

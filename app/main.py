@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import ai, captions, config, db, edit, health, jobs, media, pipeline, posts, render, transcripts, update
+from . import ai, captions, config, db, edit, facecam, health, jobs, media, pipeline, posts, render, transcripts, update
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
@@ -387,6 +387,21 @@ def patch_source(sid: str, body: dict = Body(...)):
     allowed = {k: body[k] for k in ("title", "campaign_id", "layout_id", "prompt") if k in body}
     db.update("sources", sid, allowed)
     return _source_summary(db.source(sid))
+
+
+@app.post("/api/sources/{sid}/facecam")
+def detect_facecam(sid: str):
+    """Look for the facecam again and switch this video to a matching split layout if one is found."""
+    s = _source_or_404(sid)
+    if not s.get("width") or not s.get("duration"):
+        err(400, "This video is still being read. Try again once it has finished processing.")
+    if not facecam.available():
+        err(400, "Facecam detection needs OpenCV. Close Clipzeft, run bash setup.sh, then start it again.")
+    try:
+        found = pipeline.auto_layout(s)
+    except media.MediaError as e:
+        err(400, str(e))
+    return {**found, "source": _source_summary(db.source(sid))}
 
 
 @app.delete("/api/sources/{sid}")

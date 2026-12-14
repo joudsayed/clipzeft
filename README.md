@@ -3,10 +3,11 @@
 A local clipping app for your Mac. Drop in a stream VOD (or paste a YouTube link) and it:
 
 1. transcribes it **on your Mac** with Whisper (word-level timestamps),
-2. measures loudness spikes and YouTube live-chat spikes,
-3. asks **Claude, through your own Claude plan** (Claude Code), for the best moments, each with a score, a reason, a hook heading and a post caption,
-4. lets you review, trim, fix captions, pick a layout and style, then
-5. exports clean **1080×1920 MP4s** with burned-in word-by-word captions and a heading, plus ready-to-paste post text with your campaign hashtags.
+2. measures loudness spikes, YouTube live-chat spikes, laughter and hype talk, and marks the hottest moments,
+3. asks **Claude, through your own Claude plan** (Claude Code), for the best moments, each with a score, a reason, a hook heading and a post caption, then has Claude compare all the candidates side by side and keep the best,
+4. finds the streamer's facecam and lays clips out as a split screen (facecam on top, gameplay below),
+5. lets you review, trim, fix captions, pick a layout and style, then
+6. exports clean **1080×1920 MP4s** with burned-in word-by-word captions and a heading, plus ready-to-paste post text with your campaign hashtags.
 
 No subscription, no watermark, nothing uploaded anywhere except the transcript text sent to Claude (and YouTube downloads).
 
@@ -74,13 +75,14 @@ All of this is saved in `settings.json` on your own Mac. It's git-ignored, so it
 - **YouTube link**: optionally download only a section (e.g. `1:00:00` to `2:00:00`) of long VODs. Tick *live chat replay* to use chat spikes as a hype signal.
 - Pick the **campaign**, how many clips, the length range (default 20–60 s) and, optionally, **what to look for** ("funny moments with chat", "clutch plays").
 
-**2. Wait for processing.** Download → transcribe → loudness/chat → Claude. One job runs at a time so a fanless Air doesn't throttle. Everything is cached, so quitting halfway and starting again resumes instead of redoing work.
+**2. Wait for processing.** Download → find facecam → transcribe → loudness/chat → Claude picks → Claude compares. One job runs at a time so a fanless Air doesn't throttle. Everything is cached, so quitting halfway and starting again resumes instead of redoing work.
 
 **3. Review (click the video).** Clips are sorted by score.
 - Play the 9:16 preview. It shows the real captions and heading.
 - Trim with the handles on the timeline (they snap to word edges; hold **Option** to turn snapping off), the ± buttons, or the **I**/**O** keys at the playhead.
 - **Text tab**: edit the heading (wrap words in `*stars*` to colour them), click any caption word to fix it, hide it, add an emoji pop, or start/end the clip there. **Find and replace** fixes a name everywhere in the video.
 - **Style tab**: layout, caption and heading style, size and height, **Cut dead air**, **Punch-in zoom on big reactions**, a sound on emoji pops (your own files in the SFX folder).
+- **Find facecam** looks for the streamer's facecam and switches every clip from the video to a split layout (facecam on top, gameplay below). New videos do this automatically unless their channel already has a saved layout; it's saved as an *Auto split* layout tied to the channel, so the next VOD from the same streamer reuses it. A streamer who fills the whole frame keeps the centre crop.
 - **Edit crop…** opens the crop editor: drag the facecam and gameplay boxes once, name the layout, and tick *Use automatically for new videos from <channel>*.
 - **Safe zones** shows where TikTok/Reels buttons and captions cover the video.
 - **Exact preview** renders a half-size MP4 through the real export pipeline.
@@ -173,8 +175,8 @@ An 8 GB M1 defaults to the *Small (English)* Whisper model; expect transcription
 
 - Captions are drawn as images in Python because Homebrew's ffmpeg no longer includes the subtitle renderer (libass). It's exact but adds a few seconds per export.
 - Emoji with skin tones or combined emoji (👨‍👩‍👧) show as their base emoji.
-- Laughter is detected from the transcript ("haha", "lmao"), not from audio. Scene-change detection isn't used: gameplay cuts constantly, so it adds noise rather than signal.
-- Posting is manual. TikTok's API only lets unaudited apps post privately, and posting in the app gets you trending sounds. Instagram and YouTube auto-posting through their official APIs could be added later.
+- Laughter and hype are detected from the transcript ("haha", "lmao", "no way", "let's go"), not from audio. Scene-change detection isn't used: gameplay cuts constantly, so it adds noise rather than signal.
+- Posting is manual. TikTok's API only lets unaudited apps post privately, and posting in the app gets you trending sounds. See [docs/AUTOPILOT.md](docs/AUTOPILOT.md) for the planned daily autopilot (TikTok drafts, Instagram Reels).
 
 ## Changing things (with Claude Code)
 
@@ -185,7 +187,9 @@ An 8 GB M1 defaults to the *Small (English)* Whisper model; expect transcription
 | `app/captions.py` | How captions and headings are drawn |
 | `app/render.py` | The ffmpeg export pipeline (layouts, zooms, encoding) |
 | `app/pipeline.py` | The processing steps (download → transcribe → signals → Claude) |
-| `app/analyze.py` | Transcript formatting, chunking, clip validation and snapping |
+| `app/analyze.py` | Transcript formatting, chunking, clip validation and snapping, the comparison pass |
+| `app/signals.py` | Loudness, chat, laughter and hype signals, and the hot-spot list Claude checks first |
+| `app/facecam.py` | Finding the facecam (OpenCV's YuNet face detector, model in `assets/models`) |
 | `app/main.py` | The web server's API |
 | `app/update.py` | Checking GitHub for a new version and updating in place |
 | `app/static/js/` | The interface (one file per screen) |
@@ -200,4 +204,4 @@ Browser (Preact UI) ──HTTP──▶ FastAPI app (127.0.0.1 only)
                                  └─ Pillow ─▶ caption/heading images ─▶ ffmpeg overlay
 ```
 
-Fonts in `assets/fonts` are under the SIL Open Font License (Luckiest Guy: Apache 2.0); licence files sit next to them.
+The face detection model in `assets/models` is YuNet from OpenCV Zoo (MIT licence, next to it). Fonts in `assets/fonts` are under the SIL Open Font License (Luckiest Guy: Apache 2.0); licence files sit next to them.

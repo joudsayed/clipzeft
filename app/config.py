@@ -205,12 +205,16 @@ DEFAULT_SETTINGS = {
         "claude_model": "sonnet",
         # Thinking effort for clip picking: low | medium | high. Medium is a good speed/quality balance.
         "claude_effort": "medium",
+        # After finding candidates, one more call compares them all side by side and keeps the best.
+        "rerank": True,
         # Optional fallback through the Anthropic API (billed per token, off by default).
         "api_fallback": False,
         "api_key": "",
         "api_model": "claude-opus-5-5",
     },
     "clip_defaults": {"count": 8, "min_len": 20, "max_len": 60, "use_chat": True},
+    # Find the streamer's facecam in new videos and use a split layout (facecam over gameplay) for them.
+    "auto_facecam": True,
     "edit_defaults": {"trim_silence": False, "silence_gap": 0.7, "auto_zoom": False, "emoji_sfx": ""},
     "export": {"fps": "source", "quality": "high", "require_checklist": True},
     "platforms": ["TikTok", "Instagram", "YouTube Shorts"],
