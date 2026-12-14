@@ -93,6 +93,8 @@ All of this is saved in `settings.json` on your own Mac. It's git-ignored, so it
 
 **6. Post.** Press **Copy text** in Up next (or **Copy post text** on the Exports tab), post in the TikTok/Instagram/YouTube app, then pick the platform and press **Posted**. A 30-minute timer starts for submitting the link to the campaign (e.g. on Content Rewards). You get a macOS notification at 25 minutes and when time's up, even if the browser is closed. The **Post log** tab keeps a record.
 
+**7. Or let Autopilot do it.** In **Settings > Autopilot**, connect Instagram and TikTok, give each campaign its creator channels and switch it on. Clipzeft then checks the channels every hour, clips new streams, picks the best clips, exports them and posts at your slot times: Instagram Reels publish themselves and TikTok clips arrive as drafts in your TikTok inbox. You still submit links to the campaign within 30 minutes. Setup steps: [docs/AUTOPILOT.md](docs/AUTOPILOT.md).
+
 ### Keyboard shortcuts (review screen)
 
 | Key | Action |
@@ -176,7 +178,7 @@ An 8 GB M1 defaults to the *Small (English)* Whisper model; expect transcription
 - Captions are drawn as images in Python because Homebrew's ffmpeg no longer includes the subtitle renderer (libass). It's exact but adds a few seconds per export.
 - Emoji with skin tones or combined emoji (👨‍👩‍👧) show as their base emoji.
 - Laughter and hype are detected from the transcript ("haha", "lmao", "no way", "let's go"), not from audio. Scene-change detection isn't used: gameplay cuts constantly, so it adds noise rather than signal.
-- Posting is manual. TikTok's API only lets unaudited apps post privately, and posting in the app gets you trending sounds. See [docs/AUTOPILOT.md](docs/AUTOPILOT.md) for the planned daily autopilot (TikTok drafts, Instagram Reels).
+- Autopilot can publish Instagram Reels by itself, but TikTok only takes drafts (TikTok lets unaudited apps post privately only), and submitting links to Content Rewards stays manual. See [docs/AUTOPILOT.md](docs/AUTOPILOT.md).
 
 ## Changing things (with Claude Code)
 
@@ -190,6 +192,8 @@ An 8 GB M1 defaults to the *Small (English)* Whisper model; expect transcription
 | `app/analyze.py` | Transcript formatting, chunking, clip validation and snapping, the comparison pass |
 | `app/signals.py` | Loudness, chat, laughter and hype signals, and the hot-spot list Claude checks first |
 | `app/facecam.py` | Finding the facecam (OpenCV's YuNet face detector, model in `assets/models`) |
+| `app/autopilot.py` | Autopilot: watching channels, picking clips, posting slots |
+| `app/social.py` | Posting to Instagram (Reels) and TikTok (inbox drafts) |
 | `app/main.py` | The web server's API |
 | `app/update.py` | Checking GitHub for a new version and updating in place |
 | `app/static/js/` | The interface (one file per screen) |

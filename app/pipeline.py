@@ -275,6 +275,7 @@ def job_process(job: dict, ctx: jobs.JobContext):
     # 6. Find clips
     _find_clips(sid, ctx, job.get("payload") or {})
     db.update("sources", sid, {"status": "ready", "error": None})
+    _autopilot_pick(sid)
 
 
 def auto_layout(src: dict, ctx=None) -> dict:
@@ -349,6 +350,15 @@ def job_analyze(job: dict, ctx: jobs.JobContext):
     db.update("sources", sid, {"status": "working", "error": None})
     _find_clips(sid, ctx, payload)
     db.update("sources", sid, {"status": "ready"})
+    _autopilot_pick(sid)
+
+
+def _autopilot_pick(sid: str) -> None:
+    from . import autopilot
+    try:
+        autopilot.after_clips(sid)
+    except Exception as e:  # never fail the job over autopilot
+        print(f"autopilot: couldn't pick clips for {sid}: {e}")
 
 
 @jobs.handler("export")
@@ -368,6 +378,9 @@ def job_export(job: dict, ctx: jobs.JobContext):
         row = render.export_clip(cid, Sub())
         done.append(row["id"])
     db.update("jobs", job["id"], {"payload": {**(job.get("payload") or {}), "export_ids": done}})
+    if (job.get("payload") or {}).get("autopilot"):
+        from . import autopilot
+        autopilot.schedule(done)
     ctx.progress(1.0, f"Exported {len(done)} clip{'s' if len(done) != 1 else ''}", force=True)
 
 
