@@ -80,6 +80,9 @@ CAMPAIGN_TEMPLATE = {
     "ai_rules": "Never frame the creator or the brand negatively, mockingly or as failing.",
     "checklist": GENERIC_CHECKLIST,
     "censor_captions": True,
+    # Autopilot: channels to watch for new streams, and what to do with the best clips.
+    "creator_channels": [],
+    "autopilot": {"enabled": False, "per_day": 2, "min_score": 75, "instagram": False, "tiktok": False},
 }
 
 # Out of the box there's only "No campaign". Each person adds their own campaigns in
@@ -205,12 +208,16 @@ DEFAULT_SETTINGS = {
         "claude_model": "sonnet",
         # Thinking effort for clip picking: low | medium | high. Medium is a good speed/quality balance.
         "claude_effort": "medium",
+        # After finding candidates, one more call compares them all side by side and keeps the best.
+        "rerank": True,
         # Optional fallback through the Anthropic API (billed per token, off by default).
         "api_fallback": False,
         "api_key": "",
         "api_model": "claude-opus-5-5",
     },
     "clip_defaults": {"count": 8, "min_len": 20, "max_len": 60, "use_chat": True},
+    # Find the streamer's facecam in new videos and use a split layout (facecam over gameplay) for them.
+    "auto_facecam": True,
     "edit_defaults": {"trim_silence": False, "silence_gap": 0.7, "auto_zoom": False, "emoji_sfx": ""},
     "export": {"fps": "source", "quality": "high", "require_checklist": True},
     "platforms": ["TikTok", "Instagram", "YouTube Shorts"],
@@ -219,6 +226,15 @@ DEFAULT_SETTINGS = {
     "caption_styles": DEFAULT_CAPTION_STYLES,
     "heading_styles": DEFAULT_HEADING_STYLES,
     "layouts": DEFAULT_LAYOUTS,
+    # Autopilot (off until you switch it on). Slot times are on this Mac's clock.
+    "autopilot": {"enabled": False, "check_every_min": 60, "slots": ["13:00", "18:00", "21:30"],
+                  "jitter_min": 10, "max_per_video": 3, "late_limit_hours": 3},
+    # login: "instagram" (Instagram Login token, posts through a temporary link) or
+    # "facebook" (Facebook Login token, uploads the file directly).
+    "instagram": {"login": "instagram", "token": "", "user_id": "", "username": "", "api_version": "v24.0",
+                  "refreshed_at": 0, "expires_at": 0},
+    "tiktok": {"client_key": "", "client_secret": "", "access_token": "", "refresh_token": "", "open_id": "",
+               "expires_at": 0, "refresh_expires_at": 0},
 }
 
 _lock = threading.RLock()

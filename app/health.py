@@ -36,7 +36,8 @@ def run() -> list[dict]:
 
     for mod, label, fix in (("mlx_whisper", "Whisper (mlx-whisper)", "bash setup.sh"),
                             ("yt_dlp", "YouTube downloader (yt-dlp)", "bash setup.sh"),
-                            ("PIL", "Caption renderer (Pillow)", "bash setup.sh")):
+                            ("PIL", "Caption renderer (Pillow)", "bash setup.sh"),
+                            ("cv2", "Facecam finder (OpenCV)", "bash setup.sh")):
         ok = importlib.util.find_spec(mod) is not None
         checks.append(_check(mod, label, ok, "Installed" if ok else "Missing", fix))
 
@@ -44,6 +45,13 @@ def run() -> list[dict]:
     checks.append(_check("deno", "JavaScript runtime for YouTube (deno)", bool(deno),
                          "Installed" if deno else "Missing: YouTube downloads may fail without it",
                          "brew install deno", level=None if deno else "warn"))
+
+    s_ = config.load_settings()
+    if (s_.get("autopilot") or {}).get("enabled") and (s_.get("instagram") or {}).get("login", "instagram") == "instagram":
+        cf = media.tool("cloudflared")
+        checks.append(_check("cloudflared", "Temporary links for Instagram (cloudflared)", bool(cf),
+                             "Installed" if cf else "Missing: Autopilot can't post to Instagram without it",
+                             "brew install cloudflared", level=None if cf else "warn"))
 
     key = s["transcription"].get("model")
     info = config.WHISPER_MODELS.get(key) or config.WHISPER_MODELS["large-v3-turbo"]

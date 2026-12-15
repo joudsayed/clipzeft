@@ -8,7 +8,7 @@ import sys
 import threading
 from pathlib import Path
 
-from . import analyze, config, db, jobs, media, render, signals, transcripts, youtube
+from . import analyze, config, db, facecam, jobs, media, render, signals, transcripts, youtube
 from .config import REPO_DIR, WHISPER_MODELS
 
 
@@ -214,6 +214,18 @@ def job_process(job: dict, ctx: jobs.JobContext):
             media.grab_frame(path, min(src["duration"] * 0.2, 600), folder / "thumb.jpg", width=480)
         except media.MediaError:
             pass
+    # No saved layout for this channel: look for a facecam and use a split layout when there is one.
+    camp = config.campaign(settings, src.get("campaign_id"))
+    if (not src.get("layout_id") and settings.get("auto_facecam", True) and not camp.get("layout")
+            and not (src.get("meta") or {}).get("facecam")):
+        ctx.stage("Finding facecam", "Looking for the streamer's facecam")
+        try:
+            auto_layout(src, ctx)
+        except jobs.JobCancelled:
+            raise
+        except Exception as e:  # a layout guess is a bonus; never fail the video over it
+            print(f"Facecam detection skipped: {e}", file=sys.stderr)
+        src = db.source(sid)
     info = media.probe(path) if not src.get("preview_path") else None
 
     # 3. Browser-playable copy if needed
@@ -263,6 +275,47 @@ def job_process(job: dict, ctx: jobs.JobContext):
     # 6. Find clips
     _find_clips(sid, ctx, job.get("payload") or {})
     db.update("sources", sid, {"status": "ready", "error": None})
+    _autopilot_pick(sid)
+
+
+def auto_layout(src: dict, ctx=None) -> dict:
+    """Detect the facecam and point the video at a matching split layout.
+
+    Reuses a saved split layout when one already puts the facecam in practically the same
+    place; otherwise saves a new "Auto split" layout (tied to the channel, so the next VOD
+    from the same streamer skips detection). Returns what detection found, with layout_id.
+    """
+    res = facecam.detect(media.source_media_path(src), float(src.get("duration") or 0),
+                         int(src["width"]), int(src["height"]), ctx)
+    meta = dict(src.get("meta") or {})
+    meta["facecam"] = {"found": res["found"], "reason": res.get("reason", ""), "checked_at": db.now()}
+    out = {"found": res["found"], "reason": res.get("reason", ""), "layout_id": None}
+    if res["found"] == "facecam":
+        lay = res["layout"]
+        holder: dict = {}
+
+        def add(s: dict):
+            for existing in s["layouts"]:
+                if facecam.same_layout(existing, lay):
+                    holder["id"] = existing["id"]
+                    if src.get("channel") and existing.get("auto"):
+                        chans = existing.setdefault("channels", [])
+                        if not youtube.creator_matches(src["channel"], chans):
+                            chans.append(src["channel"])
+                    return
+            who = src.get("channel") or (src.get("title") or "video")[:24]
+            item = {"id": f"auto-{media.slug(who, 16)}-{db.new_id()[:4]}", "name": f"Auto split: {who}",
+                    "auto": True, "channels": [src["channel"]] if src.get("channel") else [], **lay}
+            s["layouts"].append(item)
+            holder["id"] = item["id"]
+
+        config.update_settings(add)
+        out["layout_id"] = holder["id"]
+        meta["facecam"]["layout_id"] = holder["id"]
+        db.update("sources", src["id"], {"layout_id": holder["id"], "meta": meta})
+    else:
+        db.update("sources", src["id"], {"meta": meta})
+    return out
 
 
 def _find_clips(sid: str, ctx: jobs.JobContext, payload: dict) -> int:
@@ -297,6 +350,15 @@ def job_analyze(job: dict, ctx: jobs.JobContext):
     db.update("sources", sid, {"status": "working", "error": None})
     _find_clips(sid, ctx, payload)
     db.update("sources", sid, {"status": "ready"})
+    _autopilot_pick(sid)
+
+
+def _autopilot_pick(sid: str) -> None:
+    from . import autopilot
+    try:
+        autopilot.after_clips(sid)
+    except Exception as e:  # never fail the job over autopilot
+        print(f"autopilot: couldn't pick clips for {sid}: {e}")
 
 
 @jobs.handler("export")
@@ -316,6 +378,9 @@ def job_export(job: dict, ctx: jobs.JobContext):
         row = render.export_clip(cid, Sub())
         done.append(row["id"])
     db.update("jobs", job["id"], {"payload": {**(job.get("payload") or {}), "export_ids": done}})
+    if (job.get("payload") or {}).get("autopilot"):
+        from . import autopilot
+        autopilot.schedule(done)
     ctx.progress(1.0, f"Exported {len(done)} clip{'s' if len(done) != 1 else ''}", force=True)
 
 

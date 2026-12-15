@@ -4,5 +4,6 @@ uvicorn>=0.30
 anthropic>=0.75                # optional API-key fallback (official SDK)
 numpy>=1.26
 pillow>=11.0                 # caption + heading rendering
+opencv-python-headless>=4.9  # finding the facecam for split layouts (YuNet model in assets/models)
 mlx-whisper>=0.4             # local transcription on Apple Silicon
 yt-dlp[default]>=2025.11.0   # YouTube downloads (needs deno for YouTube's JS challenges)

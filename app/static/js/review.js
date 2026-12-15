@@ -1,6 +1,6 @@
 // Review: the clip list, the live 9:16 preview + trimmer, and the Text / Style inspector.
 import {
-  html, useState, useEffect, useRef, useMemo, get, post, patch, toast, toastError, useSettings, useMeta,
+  html, useState, useEffect, useRef, useMemo, get, post, patch, toast, toastError, useSettings, useMeta, loadSettings,
   useAppState, useJobFinished, useDebounced, fmtTime, fmtDur, Heading, plainHeading, scoreClass, postText,
   Progress, ui, isTyping, byId, navigate,
 } from './lib.js';
@@ -207,6 +207,22 @@ function StyleTab({ source, clip, clips, settings, meta, campaign, onClip, onSou
       toast(`Every clip from this video now uses “${layout.name}”`);
     } catch (e) { toastError(e); }
   }
+  const [finding, setFinding] = useState(false);
+  async function findFacecam() {
+    setFinding(true);
+    try {
+      const r = await post(`/api/sources/${source.id}/facecam`);
+      if (r.layout_id) {
+        await loadSettings(true);
+        await post('/api/clips/bulk-style', { clip_ids: clips.map((c) => c.id), style: { layout: null } });
+        onClip({ style: { layout: null } }, { reload: true });
+        toast('Found the facecam. Every clip from this video now uses a split layout; check it with Edit crop….');
+      } else {
+        toast(r.reason || 'No facecam found in this video.', 'error', 6000);
+      }
+    } catch (e) { toastError(e); }
+    setFinding(false);
+  }
   async function styleForAll() {
     const ids = clips.filter((c) => c.status === 'approved' && c.id !== clip.id).map((c) => c.id);
     if (!ids.length) return toast('Approve some other clips first.', 'error');
@@ -222,6 +238,8 @@ function StyleTab({ source, clip, clips, settings, meta, campaign, onClip, onSou
   return html`<div class="inspector-body">
     <div class="field">
       <div class="row"><span class="field-label grow">Layout</span>
+        <button class=${'btn sm ghost' + (finding ? ' loading' : '')} disabled=${finding} onClick=${findFacecam}
+          title="Find the streamer's facecam and use a split layout (facecam on top, gameplay below)">Find facecam</button>
         <button class="btn sm ghost" onClick=${() => openCrop(layout)}>Edit crop…</button>
         <button class="btn sm ghost" onClick=${() => openCrop(null)}>New layout…</button>
       </div>

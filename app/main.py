@@ -9,6 +9,7 @@ import logging
 import re
 import shutil
 import subprocess
+import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -18,7 +19,8 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import ai, captions, config, db, edit, health, jobs, media, pipeline, posts, render, transcripts, update
+from . import (ai, autopilot, captions, config, db, edit, facecam, health, jobs, media, pipeline, posts, render, social,
+               transcripts, update)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
@@ -42,6 +44,7 @@ def _startup():
     db.conn()
     jobs.start()
     posts.start()
+    autopilot.start()
     update.start()
     # Old preview overlays pile up; clear ones not touched for a week.
     cutoff = time.time() - 7 * 86400
@@ -109,13 +112,39 @@ def state():
 # Settings + reference data
 # ---------------------------------------------------------------------------
 
+# Account secrets never go to the browser; Settings shows whether each one is set.
+SECRETS = {"instagram": ("token",), "tiktok": ("client_secret", "access_token", "refresh_token")}
+# Filled in by connecting an account, never by the Settings form.
+MANAGED = {"instagram": ("user_id", "username", "refreshed_at", "expires_at"),
+           "tiktok": ("open_id", "expires_at", "refresh_expires_at")}
+
+
 def _public_settings(s: dict) -> dict:
     s = json.loads(json.dumps(s))
     key = s["ai"].get("api_key") or ""
     s["ai"]["api_key"] = ""
     s["ai"]["api_key_set"] = bool(key)
     s["ai"]["api_key_hint"] = ("…" + key[-4:]) if key else ""
+    for group, keys in SECRETS.items():
+        g = s.setdefault(group, {})
+        for k in keys:
+            g[k + "_set"] = bool(g.get(k))
+            g[k] = ""
     return s
+
+
+def _keep_secrets(new: dict, old: dict) -> None:
+    """A blank secret from the browser means 'unchanged', unless clear_<key> is set."""
+    for group, keys in SECRETS.items():
+        g = new.setdefault(group, {})
+        for k in keys:
+            if g.pop("clear_" + k, False):
+                g[k] = ""
+            elif not g.get(k):
+                g[k] = (old.get(group) or {}).get(k, "")
+            g.pop(k + "_set", None)
+        for k in MANAGED[group]:
+            g[k] = (old.get(group) or {}).get(k, g.get(k))
 
 
 @app.get("/api/settings")
@@ -133,6 +162,7 @@ def put_settings(new: dict = Body(...)):
     ai_new.pop("api_key_hint", None)
     ai_new.pop("clear_api_key", None)
     new["ai"] = ai_new
+    _keep_secrets(new, old)
     for key in ("campaigns", "caption_styles", "heading_styles", "layouts"):
         items = new.get(key) or []
         if not items:
@@ -387,6 +417,21 @@ def patch_source(sid: str, body: dict = Body(...)):
     allowed = {k: body[k] for k in ("title", "campaign_id", "layout_id", "prompt") if k in body}
     db.update("sources", sid, allowed)
     return _source_summary(db.source(sid))
+
+
+@app.post("/api/sources/{sid}/facecam")
+def detect_facecam(sid: str):
+    """Look for the facecam again and switch this video to a matching split layout if one is found."""
+    s = _source_or_404(sid)
+    if not s.get("width") or not s.get("duration"):
+        err(400, "This video is still being read. Try again once it has finished processing.")
+    if not facecam.available():
+        err(400, "Facecam detection needs OpenCV. Close Clipzeft, run bash setup.sh, then start it again.")
+    try:
+        found = pipeline.auto_layout(s)
+    except media.MediaError as e:
+        err(400, str(e))
+    return {**found, "source": _source_summary(db.source(sid))}
 
 
 @app.delete("/api/sources/{sid}")
@@ -672,6 +717,90 @@ def patch_export(xid: str, body: dict = Body(...)):
         ts = body["scheduled_at"]
         db.update("exports", xid, {"scheduled_at": float(ts) if ts is not None else None, "schedule_notified": 0})
     return db.row("SELECT * FROM exports WHERE id=?", (xid,))
+
+
+@app.post("/api/exports/{xid}/autopilot-skip")
+def autopilot_skip(xid: str):
+    """Stop Autopilot posting this clip."""
+    _export_or_404(xid)
+    autopilot.skip(xid)
+    return db.row("SELECT * FROM exports WHERE id=?", (xid,))
+
+
+# ---------------------------------------------------------------------------
+# Autopilot
+# ---------------------------------------------------------------------------
+
+@app.get("/api/autopilot")
+def autopilot_status():
+    return autopilot.status()
+
+
+@app.post("/api/autopilot/check")
+def autopilot_check():
+    if not autopilot.ap_settings().get("enabled"):
+        err(400, "Switch Autopilot on in Settings first.")
+    if not autopilot.active_campaigns():
+        err(400, "Switch Autopilot on for at least one campaign and add its creator channels.")
+    if autopilot.state["checking"]:
+        return {"ok": True, "already": True}
+    autopilot.state["checking"] = True
+    threading.Thread(target=autopilot.check_channels, daemon=True).start()
+    return {"ok": True}
+
+
+@app.post("/api/autopilot/instagram")
+def autopilot_instagram(body: dict = Body(default={})):
+    """Save (optionally) and test the Instagram token; remembers which account it posts as."""
+    s = config.load_settings()
+    ig = {**(s.get("instagram") or {})}
+    if body.get("token"):
+        ig["token"] = body["token"].strip()
+    if body.get("login") in ("instagram", "facebook"):
+        ig["login"] = body["login"]
+    try:
+        who = social.ig_check(ig.get("token", ""), ig.get("login", "instagram"), ig.get("api_version") or "v24.0")
+    except social.PostError as e:
+        err(400, str(e))
+    ig.update(who)
+    if body.get("token"):
+        ig.update(refreshed_at=time.time(), expires_at=time.time() + 60 * 86400)
+    config.update_settings(lambda st: st.__setitem__("instagram", ig))
+    return {"username": who["username"], "user_id": who["user_id"]}
+
+
+@app.post("/api/autopilot/instagram/disconnect")
+def autopilot_instagram_off():
+    config.update_settings(lambda st: st["instagram"].update(token="", user_id="", username=""))
+    return {"ok": True}
+
+
+@app.get("/api/autopilot/tiktok/connect")
+def autopilot_tiktok_connect():
+    try:
+        return {"url": social.tt_authorize_url()}
+    except social.PostError as e:
+        err(400, str(e))
+
+
+@app.get("/api/autopilot/tiktok/callback/", response_class=HTMLResponse)
+def autopilot_tiktok_callback(code: str = "", state: str = "", error: str = "", error_description: str = ""):
+    import html as _h
+    if error or not code:
+        msg = f"TikTok didn't connect: {error_description or error or 'no code returned'}"
+    else:
+        try:
+            social.tt_finish_oauth(code, state)
+            msg = "TikTok is connected to Clipzeft. You can close this tab."
+        except social.PostError as e:
+            msg = f"TikTok didn't connect: {e}"
+    return f"<!doctype html><meta charset=utf-8><title>Clipzeft</title><p style='font:16px system-ui;margin:40px'>{_h.escape(msg)}</p>"
+
+
+@app.post("/api/autopilot/tiktok/disconnect")
+def autopilot_tiktok_off():
+    config.update_settings(lambda st: st["tiktok"].update(access_token="", refresh_token="", open_id=""))
+    return {"ok": True}
 
 
 @app.post("/api/posts")

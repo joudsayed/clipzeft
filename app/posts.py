@@ -43,6 +43,8 @@ def _schedule_tick():
     now = time.time()
     for x in db.rows("SELECT * FROM exports WHERE scheduled_at IS NOT NULL AND scheduled_at <= ? "
                      "AND COALESCE(schedule_notified, 0) = 0", (now,)):
+        if x.get("autopilot") and x.get("autopost"):
+            continue  # Autopilot posts these itself and sends its own notification
         posted = db.row("SELECT 1 x FROM posts WHERE export_id = ?", (x["id"],))
         if not posted and now - x["scheduled_at"] < 3600:
             heading = (x.get("heading") or "your clip").replace("*", "")

@@ -1,7 +1,7 @@
 // Settings: campaigns, caption + heading styles, layouts, defaults, transcription, Claude, export.
 import {
-  html, useState, useEffect, useMemo, post, toast, toastError, useSettings, useMeta, saveSettings, navigate,
-  ConfirmButton,
+  html, useState, useEffect, useMemo, get, post, toast, toastError, useSettings, useMeta, saveSettings, navigate,
+  ConfirmButton, loadSettings, fmtAgo, fmtDay, fmtClock, plainHeading,
 } from './lib.js';
 import { UpdatesSection } from './update.js';
 
@@ -109,6 +109,7 @@ function Campaigns({ draft, set, meta }) {
       <${Tog} label="Censor swear words in captions (f*ck, sh*t)" value=${c.censor_captions} onChange=${(v) => p.upd('censor_captions', v)}
         help="Brand campaigns often reject clips with uncensored swearing on screen. The audio is left as it is." />
       <${LinesInput} label="Export checklist (one rule per line)" value=${c.checklist} onChange=${(v) => p.upd('checklist', v)} help="Shown when you export. Tick every item before exporting." />
+      <${CampaignAutopilot} c=${c} upd=${p.upd} />
       <div class="row">
         ${draft.active_campaign === c.id ? html`<span class="pill accent">Default for new videos</span>` : html`<button class="btn sm" onClick=${() => set(['active_campaign'], c.id)}>Make default for new videos</button>`}
       </div>
@@ -222,6 +223,8 @@ function Defaults({ draft, set, meta }) {
       <h3>Edits (each clip can change these)</h3>
       <${Tog} label="Cut dead air by default" value=${ed.trim_silence} onChange=${(v) => set(['edit_defaults', 'trim_silence'], v)} />
       <${Range} label="Cut pauses longer than" value=${ed.silence_gap} min="0.4" max="2" step="0.1" onChange=${(v) => set(['edit_defaults', 'silence_gap'], v)} fmt=${(v) => v.toFixed(1) + 's'} />
+      <${Tog} label="Find the facecam in new videos" value=${draft.auto_facecam !== false} onChange=${(v) => set(['auto_facecam'], v)}
+        help="When a streamer's facecam is found, new videos use a split layout: facecam on top, gameplay below. Videos with a saved layout for their channel keep it." />
       <${Tog} label="Punch-in zoom on big reactions by default" value=${ed.auto_zoom} onChange=${(v) => set(['edit_defaults', 'auto_zoom'], v)} />
       <${Sel} label="Default sound on emoji pops" value=${ed.emoji_sfx || ''} onChange=${(v) => set(['edit_defaults', 'emoji_sfx'], v)}
         options=${[['', 'No sound'], ...(meta?.sfx || []).map((f) => [f, f])]} help="Put your own .mp3/.wav sound effects in the SFX folder." />
@@ -242,6 +245,107 @@ function Transcription({ draft, set, meta }) {
   </div>`;
 }
 
+function CampaignAutopilot({ c, upd }) {
+  const ap = { enabled: false, per_day: 2, min_score: 75, instagram: false, tiktok: false, ...(c.autopilot || {}) };
+  const setAp = (k, v) => upd('autopilot', { ...ap, [k]: v });
+  return html`<div class="stack" style="border-top:1px solid var(--line);padding-top:12px">
+    <h3>Autopilot for this campaign</h3>
+    <${LinesInput} label="Creator channels to watch (one link per line)" rows="3" value=${c.creator_channels} onChange=${(v) => upd('creator_channels', v)}
+      help="YouTube or Twitch channel links. New streams and videos are added to your library and clipped. The first check only takes each channel's newest video." />
+    <${Tog} label="Clip and export this campaign's new videos automatically" value=${ap.enabled} onChange=${(v) => setAp('enabled', v)}
+      help="Turning this on means you're happy for clips to be exported without you ticking the checklist above each time. Autopilot only picks clips at or above the score below." />
+    ${ap.enabled ? html`<div class="grid2">
+      <${Num} label="Clips to post per day" min="1" max="10" value=${ap.per_day} onChange=${(v) => setAp('per_day', v || 1)} />
+      <${Num} label="Lowest score to use" min="40" max="100" value=${ap.min_score} onChange=${(v) => setAp('min_score', v || 75)} />
+    </div>
+    <${Tog} label="Publish to Instagram as Reels by itself" value=${ap.instagram} onChange=${(v) => setAp('instagram', v)}
+      help="Posts publicly at each slot with the post text and hashtags. You still submit the link to the campaign within 30 minutes; you'll get a notification." />
+    <${Tog} label="Send to my TikTok inbox as drafts" value=${ap.tiktok} onChange=${(v) => setAp('tiktok', v)}
+      help="TikTok only lets audited apps post publicly, so the clip waits in your TikTok inbox. Open it, paste the caption and post." />` : null}
+  </div>`;
+}
+
+function AutopilotSettings({ draft, set }) {
+  const ap = draft.autopilot || {};
+  const ig = draft.instagram || {};
+  const tt = draft.tiktok || {};
+  const [st, setSt] = useState(null);
+  const [igToken, setIgToken] = useState('');
+  const [busy, setBusy] = useState('');
+  const refresh = () => get('/api/autopilot').then(setSt).catch(toastError);
+  useEffect(() => { refresh(); const t = setInterval(refresh, 15000); return () => clearInterval(t); }, []);
+  const camps = Object.fromEntries(draft.campaigns.map((c) => [c.id, c.name]));
+  async function run(key, fn) { setBusy(key); try { await fn(); } catch (e) { toastError(e); } setBusy(''); }
+  const testIg = () => run('ig', async () => {
+    const r = await post('/api/autopilot/instagram', { token: igToken.trim(), login: ig.login || 'instagram' });
+    setIgToken(''); await loadSettings(true); refresh(); toast(`Instagram connected as @${r.username}`);
+  });
+  const connectTt = () => run('tt', async () => {
+    const r = await get('/api/autopilot/tiktok/connect');
+    window.open(r.url, '_blank', 'noopener');
+    toast('Sign in to TikTok in the new tab, then come back here.');
+  });
+  const checkNow = () => run('check', async () => { await post('/api/autopilot/check'); toast('Checking channels…'); setTimeout(refresh, 4000); });
+  const skip = (id) => run('skip', async () => { await post(`/api/exports/${id}/autopilot-skip`); refresh(); });
+  const routeText = (r) => ({ waiting: 'waiting', working: 'posting…', posted: 'posted', draft: 'draft in inbox', error: 'failed', skipped: 'skipped' }[r.status] || r.status);
+  const routeTone = (r) => ({ posted: 'accent', draft: 'second', error: 'danger', working: 'warn' }[r.status] || '');
+  return html`<div class="stack">
+    <p class="muted">Autopilot watches your campaigns' creator channels, clips new videos, picks the best clips and posts them at your slot times. Set which campaigns it runs for in Campaigns.</p>
+    <div class="panel panel-pad stack">
+      <${Tog} label="Autopilot on" value=${ap.enabled} onChange=${(v) => set(['autopilot', 'enabled'], v)}
+        help="Clipzeft has to be open on your Mac for this to work. If the Mac is asleep at a slot, the clip moves to the next free slot." />
+      <${ListInput} label="Posting slots (24-hour, this Mac's time)" value=${ap.slots} onChange=${(v) => set(['autopilot', 'slots'], v)} placeholder="13:00, 18:00, 21:30"
+        help="At most one clip per slot. Each post lands a few minutes either side so it doesn't look scheduled." />
+      <div class="grid2">
+        <${Num} label="Shift each post by up to (minutes)" min="0" max="30" value=${ap.jitter_min} onChange=${(v) => set(['autopilot', 'jitter_min'], v)} />
+        <${Num} label="Check channels every (minutes)" min="15" max="720" value=${ap.check_every_min} onChange=${(v) => set(['autopilot', 'check_every_min'], v)} />
+        <${Num} label="Most clips to use from one video" min="1" max="8" value=${ap.max_per_video} onChange=${(v) => set(['autopilot', 'max_per_video'], v)} />
+      </div>
+    </div>
+
+    <div class="panel panel-pad stack">
+      <h3>Instagram</h3>
+      <p class="help">Needs an Instagram professional (business or creator) account and a token from your Meta app with the instagram_business_content_publish permission. Instagram Login tokens post through a temporary one-file link, which needs <code class="cmd">brew install cloudflared</code>. See docs/AUTOPILOT.md for the steps.</p>
+      <div class="row">${st?.instagram?.connected ? html`<span class="pill accent">Connected as @${st.instagram.username}</span>` : html`<span class="pill">Not connected</span>`}</div>
+      <div class="grid2">
+        <${Sel} label="Token type" value=${ig.login || 'instagram'} onChange=${(v) => set(['instagram', 'login'], v)}
+          options=${[['instagram', 'Instagram Login (recommended)'], ['facebook', 'Facebook Login (uploads directly)']]} />
+        <label class="field"><span>Access token</span>
+          <input type="password" value=${igToken} placeholder=${ig.token_set ? 'Saved' : 'Paste your long-lived token'} onInput=${(e) => setIgToken(e.target.value)} /></label>
+      </div>
+      <div class="row">
+        <button class=${'btn sm' + (busy === 'ig' ? ' loading' : '')} disabled=${!igToken.trim() && !ig.token_set} onClick=${testIg}>${igToken.trim() ? 'Save and test' : 'Test connection'}</button>
+        ${st?.instagram?.connected ? html`<button class="btn sm ghost danger" onClick=${() => run('igoff', async () => { await post('/api/autopilot/instagram/disconnect'); await loadSettings(true); refresh(); })}>Disconnect</button>` : null}
+      </div>
+    </div>
+
+    <div class="panel panel-pad stack">
+      <h3>TikTok (drafts in your inbox)</h3>
+      <p class="help">Create an app at TikTok for Developers with Login Kit (Desktop) and Content Posting API, add the scope video.upload, and register this redirect address: <code class="cmd">${st?.tiktok?.redirect_uri || ''}</code>. Save the key and secret below, then connect.</p>
+      <div class="row">${st?.tiktok?.connected ? html`<span class="pill accent">Connected</span>` : html`<span class="pill">Not connected</span>`}</div>
+      <div class="grid2">
+        <${Text} label="Client key" value=${tt.client_key} onChange=${(v) => set(['tiktok', 'client_key'], v)} />
+        <${Text} type="password" label="Client secret" value=${tt.client_secret} onChange=${(v) => set(['tiktok', 'client_secret'], v)} placeholder=${tt.client_secret_set ? 'Saved' : ''} />
+      </div>
+      <div class="row">
+        <button class=${'btn sm' + (busy === 'tt' ? ' loading' : '')} disabled=${!st?.tiktok?.app_set} onClick=${connectTt} title=${st?.tiktok?.app_set ? '' : 'Save the client key and secret first'}>Connect TikTok</button>
+        ${st?.tiktok?.connected ? html`<button class="btn sm ghost danger" onClick=${() => run('ttoff', async () => { await post('/api/autopilot/tiktok/disconnect'); refresh(); })}>Disconnect</button>` : null}
+      </div>
+    </div>
+
+    <div class="panel panel-pad stack">
+      <div class="row"><h3 class="grow">What Autopilot is doing</h3>
+        <button class=${'btn sm' + (busy === 'check' || st?.checking ? ' loading' : '')} disabled=${!st?.enabled} onClick=${checkNow}>Check channels now</button></div>
+      <p class="help">${st?.last_check ? `Last checked ${fmtAgo(st.last_check)}.` : 'Not checked yet.'} ${st?.last_error ? html`<span style="color:var(--danger)">${st.last_error}</span>` : ''}</p>
+      ${(st?.exports || []).length ? html`<div class="stack tight">${st.exports.map((x) => html`<div class="row small">
+        <span class="grow">${x.scheduled_at ? `${fmtDay(x.scheduled_at)} ${fmtClock(x.scheduled_at)}` : ''} · ${plainHeading(x.heading) || 'Clip'} <span class="faint">(${camps[x.campaign_id] || ''})</span></span>
+        ${Object.entries(x.autopost || {}).map(([p, r]) => html`<span class=${'pill ' + routeTone(r)} title=${r.error || r.url || ''}>${p === 'instagram' ? 'Instagram' : 'TikTok'}: ${routeText(r)}</span>`)}
+        ${Object.values(x.autopost || {}).some((r) => ['waiting', 'error'].includes(r.status)) ? html`<button class="btn sm ghost" onClick=${() => skip(x.id)}>Don't post</button>` : null}
+      </div>`)}</div>` : html`<p class="small faint">No clips from Autopilot yet.</p>`}
+    </div>
+  </div>`;
+}
+
 function Claude({ draft, set }) {
   const a = draft.ai;
   return html`<div class="stack">
@@ -253,6 +357,8 @@ function Claude({ draft, set }) {
         <${Sel} label="Thinking effort" value=${a.claude_effort || 'medium'} onChange=${(v) => set(['ai', 'claude_effort'], v)}
           options=${[['low', 'Low (fastest)'], ['medium', 'Medium (recommended)'], ['high', 'High (slower, more careful)']]} />
       </div>
+      <${Tog} label="Compare all candidates before keeping the best" value=${a.rerank !== false} onChange=${(v) => set(['ai', 'rerank'], v)}
+        help="One extra Claude call per video. It ranks every candidate side by side, so clips from different parts of a long stream are judged on the same scale, and it can move a start onto a stronger hook." />
       <p class="help">Runs <code class="cmd">claude -p</code> with your logged-in plan, with no tools and none of your personal Claude Code settings.</p>
     </div>
     <div class="panel panel-pad stack">
@@ -303,6 +409,7 @@ function Platforms({ draft, set }) {
 const SECTIONS = [
   ['campaigns', 'Campaigns', Campaigns], ['captions', 'Caption styles', CaptionStyles], ['headings', 'Heading styles', HeadingStyles],
   ['layouts', 'Layouts', Layouts], ['defaults', 'Clip defaults', Defaults], ['transcription', 'Transcription', Transcription],
+  ['autopilot', 'Autopilot', AutopilotSettings],
   ['claude', 'Claude', Claude], ['export', 'Export & folders', ExportSettings], ['platforms', 'Platforms', Platforms],
   ['updates', 'Updates', (p) => html`<${UpdatesSection} ...${p} Tog=${Tog} />`],
 ];

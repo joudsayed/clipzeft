@@ -110,12 +110,17 @@ def find_clips(source: dict, words: list[list], sig: dict, settings: dict, promp
         k += 1
         a, b = part[0]["start"], part[-1]["end"]
         share = (b - a) / max(1.0, duration)
-        want = max(3, math.ceil(count * share * 1.5)) if total > 1 else count + 2
+        # Ask for more than needed: the second pass ranks them all together and keeps the best.
+        want = max(3, math.ceil(count * share * 2)) if total > 1 else max(count + 4, math.ceil(count * 1.8))
+        spots = sig_mod.hotspots(part, limit=max(4, min(12, int((b - a) / 300) + 4)))
+        spot_text = prompts.HOTSPOTS.format(spots="\n".join(
+            f"- {h['t']:.0f}s ({', '.join(h['marks'])})" for h in spots)) if spots else ""
         user = prompts.USER.format(
             title=source.get("title") or "stream",
             channel=f" by {source['channel']}" if source.get("channel") else "",
             part_start=int(a), part_end=int(b), count=want,
             focus=prompts.FOCUS.format(prompt=prompt.strip()) if prompt and prompt.strip() else "",
+            hotspots=spot_text,
             min_len=int(min_len), max_len=int(max_len),
             rules=prompts.RULES.format(rules=camp["ai_rules"]) if camp.get("ai_rules") else "",
             transcript=format_lines(part),
@@ -197,13 +202,106 @@ def find_clips(source: dict, words: list[list], sig: dict, settings: dict, promp
             "emojis": emojis,
         })
     cleaned.sort(key=lambda c: -c["score"])
-    kept: list[dict] = []
+    pool: list[dict] = []
     taken = [(x["start"], x["end"]) for x in existing]
+    pool_size = max(count + 4, math.ceil(count * 2.5))
     for c in cleaned:
         if any(overlap_ratio((c["start"], c["end"]), t) > 0.4 for t in taken):
             continue
-        kept.append(c)
+        pool.append(c)
         taken.append((c["start"], c["end"]))
-        if len(kept) >= count:
+        if len(pool) >= pool_size:
             break
-    return kept
+    if settings["ai"].get("rerank", True) and len(pool) > 1:
+        pool = rerank(source, words, lines, pool, settings, prompt, count, min_len, max_len, ctx)
+    return pool[:count]
+
+
+# ---------------------------------------------------------------------------
+# Second pass: rank every candidate side by side
+# ---------------------------------------------------------------------------
+
+JUDGE_WEIGHTS = {"hook": 0.35, "payoff": 0.35, "standalone": 0.15, "energy": 0.15}
+
+
+def judge_score(r: dict) -> int:
+    """1-100 from the head editor's 1-10 ratings (hook and payoff matter most)."""
+    total = sum(w * max(1, min(10, int(r.get(k) or 1))) for k, w in JUDGE_WEIGHTS.items())
+    return max(1, min(100, round(total * 10)))
+
+
+def candidate_text(c: dict, cid: str, lines: list[dict]) -> str:
+    body = [ln for ln in lines if c["start"] - 0.5 <= ln["start"] < c["end"]]
+    head = (f"[{cid}] {c['start']:.1f}s to {c['end']:.1f}s ({c['end'] - c['start']:.0f}s). "
+            f"Heading: {c['heading'] or '(none)'}")
+    return head + "\n" + format_lines(body)
+
+
+def apply_ratings(pool: list[dict], ratings: list[dict], words, min_len: float, max_len: float,
+                  count: int) -> list[dict]:
+    """Merge the judge's ratings into the candidates, re-rank, and drop the ones it rejected."""
+    by_id = {r.get("id"): r for r in ratings if isinstance(r, dict)}
+    rated, dropped = [], []
+    for i, c in enumerate(pool):
+        r = by_id.get(f"c{i + 1}")
+        if not r:
+            rated.append(c)  # not rated: keep the first-pass score
+            continue
+        c = dict(c)
+        js = judge_score(r)
+        c["score"] = max(1, min(100, round(0.8 * js + 0.2 * c["score"])))
+        try:
+            new_start = float(r.get("start"))
+        except (TypeError, ValueError):
+            new_start = c["start"]
+        if c["start"] + 1.0 < new_start <= c["start"] + 15.0:
+            s2 = edit.snap_start(words, new_start)
+            if c["start"] < s2 < c["end"] - min_len * 0.75:
+                s2, e2 = fit_length(words, s2, c["end"], min_len, max_len)
+                c["start"], c["end"] = s2, e2
+        (rated if r.get("keep", True) else dropped).append(c)
+    rated.sort(key=lambda c: -c["score"])
+    if len(rated) < count:  # rather a weaker clip than too few, but rank rejected ones last
+        dropped.sort(key=lambda c: -c["score"])
+        for c in dropped[:count - len(rated)]:
+            rated.append({**c, "score": min(c["score"], 40)})
+    return rated
+
+
+def rerank(source: dict, words, lines: list[dict], pool: list[dict], settings: dict, prompt: str, count: int,
+           min_len: float, max_len: float, ctx=None) -> list[dict]:
+    """One Claude call that compares all candidates. On any failure the first-pass ranking stands."""
+    user = prompts.JUDGE_USER.format(
+        title=source.get("title") or "stream",
+        channel=f" by {source['channel']}" if source.get("channel") else "",
+        n=len(pool), count=count,
+        focus=prompts.FOCUS.format(prompt=prompt.strip()) if prompt and prompt.strip() else "",
+        candidates="\n\n".join(candidate_text(c, f"c{i + 1}", lines) for i, c in enumerate(pool)),
+    )
+    key = hashlib.sha1(("judge" + prompts.JUDGE_SYSTEM + user + settings["ai"].get("claude_model", "")
+                        + settings["ai"].get("claude_effort", "")).encode()).hexdigest()[:16]
+    cache = config.cache_dir("analysis") / f"{key}.json"
+
+    def validate(data):
+        ratings = data.get("ratings") if isinstance(data, dict) else None
+        if not isinstance(ratings, list) or not ratings:
+            raise ValueError("no ratings list")
+        return ratings
+
+    if cache.exists():
+        ratings = json.loads(cache.read_text())
+    else:
+        if ctx:
+            ctx.progress(0.92, f"Comparing {len(pool)} candidate clips to keep the best {count}", force=True)
+        try:
+            ratings = ai.ask(user, prompts.JUDGE_SYSTEM, prompts.JUDGE_SCHEMA, validate, settings,
+                             log=(lambda m: ctx.progress(None, m)) if ctx else None,
+                             proc_cb=ctx.register_any if ctx else None)
+        except ai.AIError as e:
+            if e.code == "cancelled":
+                raise
+            if ctx:
+                ctx.progress(None, f"Skipped the comparison step ({e}); using the first ranking", force=True)
+            return pool
+        cache.write_text(json.dumps(ratings))
+    return apply_ratings(pool, ratings, words, min_len, max_len, count)

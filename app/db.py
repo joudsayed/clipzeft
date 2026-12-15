@@ -82,6 +82,11 @@ CREATE TABLE IF NOT EXISTS posts (
     reminders_sent INTEGER DEFAULT 0,
     notes TEXT DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS autopilot_seen (
+    key TEXT PRIMARY KEY,            -- campaign_id:video_id
+    campaign_id TEXT, channel_url TEXT, video_id TEXT, title TEXT,
+    seen_at REAL, taken INTEGER DEFAULT 0, source_id TEXT
+);
 """
 
 
@@ -105,6 +110,10 @@ def _migrate(c: sqlite3.Connection) -> None:
         c.execute("ALTER TABLE exports ADD COLUMN scheduled_at REAL")
     if "schedule_notified" not in cols:
         c.execute("ALTER TABLE exports ADD COLUMN schedule_notified INTEGER DEFAULT 0")
+    if "autopilot" not in cols:  # made and scheduled by Autopilot
+        c.execute("ALTER TABLE exports ADD COLUMN autopilot INTEGER DEFAULT 0")
+    if "autopost_json" not in cols:  # {platform: {status, url, error, ...}}
+        c.execute("ALTER TABLE exports ADD COLUMN autopost_json TEXT DEFAULT '{}'")
     # Clipzeft no longer records which social account a clip was posted from.
     if "account" in {r["name"] for r in c.execute("PRAGMA table_info(posts)")}:
         c.execute("ALTER TABLE posts DROP COLUMN account")
@@ -135,7 +144,7 @@ def _encode(values: dict) -> dict:
     """Turn {'meta': {...}} into {'meta_json': '...'} for JSON columns."""
     out = {}
     for k, v in values.items():
-        if k in ("meta", "word_edits", "emojis", "style", "payload"):
+        if k in ("meta", "word_edits", "emojis", "style", "payload", "autopost"):
             out[k + "_json"] = json.dumps(v, ensure_ascii=False)
         else:
             out[k] = v
