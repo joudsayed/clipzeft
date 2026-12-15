@@ -37,6 +37,16 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost
 app.mount("/static", StaticFiles(directory=config.STATIC_DIR), name="static")
 app.mount("/fonts", StaticFiles(directory=config.FONTS_DIR), name="fonts")
 
+@app.middleware("http")
+async def _fresh_app_files(request: Request, call_next):
+    """After an update the browser must load the new scripts, not yesterday's cached copy.
+    no-cache still lets it reuse a file when it hasn't changed (a quick 304)."""
+    resp = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi", ".ts", ".flv"}
 
 
